@@ -869,14 +869,33 @@ export function StudioView({
   }, [])
 
   /* ---------- previews ---------- */
-  const previewBuffer = (buffer: AudioBuffer) => {
+  // One preview at a time: a new preview cuts the previous one; the returned function stops this one.
+  const previewStop = useRef<(() => void) | null>(null)
+  const previewBuffer = (buffer: AudioBuffer, onEnded?: () => void) => {
+    previewStop.current?.()
     const ctx = player.context
+    const src = new AudioBufferSourceNode(ctx, { buffer })
+    src.connect(player.output())
+    let state: 'pending' | 'playing' | 'done' = 'pending'
+    const finish = () => {
+      if (state === 'done') return
+      if (state === 'playing') src.stop()
+      state = 'done'
+      src.disconnect()
+      if (previewStop.current === stop) previewStop.current = null
+      onEnded?.()
+    }
+    const stop = () => finish()
+    src.onended = finish
+    previewStop.current = stop
     ctx.resume().then(() => {
-      const src = new AudioBufferSourceNode(ctx, { buffer })
-      src.connect(player.output())
+      if (state !== 'pending') return
+      state = 'playing'
       src.start()
     })
+    return stop
   }
+  useEffect(() => () => previewStop.current?.(), [])
 
   /* ---------- new / rename / delete studio ---------- */
   const [naming, setNaming] = useState<null | { mode: 'create' | 'rename' | 'saveAs'; value: string }>(null)

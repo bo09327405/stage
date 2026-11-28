@@ -37,7 +37,7 @@ export function TtsPanel({
 }: {
   projectId: string
   onInsert: (buffer: AudioBuffer, name: string, encoded: { blob: Blob; fileName: string }) => Promise<void>
-  onPreview: (buffer: AudioBuffer) => void
+  onPreview: (buffer: AudioBuffer, onEnded: () => void) => () => void
 }) {
   const [apiKey, setApiKey] = useState(() => readPref('theatre.tts.elevenKey') ?? '')
   const project = useProjectElevenKey(projectId)
@@ -55,6 +55,13 @@ export function TtsPanel({
   const area = useRef<HTMLTextAreaElement>(null)
   // The last clip made, reused if nothing changed (preview then insert costs one synthesis, one batch of the monthly quota).
   const lastClip = useRef<{ key: string; blob: Blob; buffer: AudioBuffer } | null>(null)
+  // Stops the preview that is playing; null when nothing plays.
+  const [stopPreview, setStopPreview] = useState<(() => void) | null>(null)
+  const stopRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    stopRef.current = stopPreview
+  }, [stopPreview])
+  useEffect(() => () => stopRef.current?.(), [])
 
   useEffect(() => {
     writePref('theatre.tts.elevenKey', apiKey.trim())
@@ -122,7 +129,10 @@ export function TtsPanel({
         const buffer = await new OfflineAudioContext(1, 1, SAMPLE_RATE).decodeAudioData(await blob.arrayBuffer())
         clip = lastClip.current = { key, blob, buffer }
       }
-      if (mode === 'preview') onPreview(clip.buffer)
+      if (mode === 'preview') {
+        const stop = onPreview(clip.buffer, () => setStopPreview((cur) => (cur === stop ? null : cur)))
+        setStopPreview(() => stop)
+      }
       else {
         setState((s) => ({ ...s, progress: '上傳到 Cloudflare R2…' }))
         const first = text.replace(/<break[^>]*>/g, '').trim()
@@ -257,12 +267,12 @@ export function TtsPanel({
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => make('preview')}
-            disabled={!!state.busy || !ready}
+            onClick={() => (stopPreview ? stopPreview() : make('preview'))}
+            disabled={!stopPreview && (!!state.busy || !ready)}
             className="min-h-10 flex-1 rounded-lg bg-white/[0.08] text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-40"
             data-tts-preview
           >
-            {state.busy === 'preview' ? '產生中…' : '▶ 產生並試聽'}
+            {stopPreview ? '■ 停止試聽' : state.busy === 'preview' ? '產生中…' : '▶ 產生並試聽'}
           </button>
           <button
             type="button"
