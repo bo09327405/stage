@@ -17,21 +17,14 @@ import { HeadTrackingGate } from './HeadTrackingGate'
 import { useTheatreEngine } from '../../hooks/useTheatreEngine'
 import { stageAudio } from '../../services/audioEngine'
 import { useAnnouncePresence } from '../../services/presence'
+import { useFullscreen } from '../../hooks/useFullscreen'
 import { useLivePointer } from '../../services/projects'
 import { getAudienceId } from '../../services/uploads'
 import { versionPath, type ShowRef } from '../../types/project'
 import { StageDisplay } from './StageDisplay'
 
-const canFullscreen = typeof document !== 'undefined' && !!document.documentElement.requestFullscreen
-
-async function enterFullscreen() {
-  if (!canFullscreen || document.fullscreenElement) return
-  try {
-    await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
-  } catch {
-    // iPhone Safari and some embedded browsers refuse; the page is already full-viewport.
-  }
-}
+/** A computer with a mouse (a projector laptop, a desktop browser) rather than a phone or tablet. */
+const isDesktop = typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches
 
 // Keep phone screens awake during the show where supported (needs HTTPS).
 async function requestWakeLock() {
@@ -96,7 +89,31 @@ function ShowStage({ show, audienceId }: { show: ShowRef; audienceId: string }) 
   const [pushError, setPushError] = useState<string | null>(null)
   const [hapticNote, setHapticNote] = useState<string | null>(null)
   const [blocked, setBlocked] = useState(false)
-  const [isFullscreen, setIsFullscreen] = useState(false)
+  const fullscreen = useFullscreen()
+  const toggleFullscreen = fullscreen.toggle
+  const isFullscreen = fullscreen.isFullscreen
+  const enterFullscreen = () => {
+    if (!fullscreen.supported || isFullscreen) return
+    // iPhone Safari and some embedded browsers refuse; the page is already full-viewport.
+    fullscreen.enter().catch(() => {})
+  }
+  // In full screen on a computer the mouse pointer hides after a moment of stillness (projection).
+  const [cursorIdle, setCursorIdle] = useState(false)
+  useEffect(() => {
+    if (!isDesktop || !isFullscreen) return
+    let timer = window.setTimeout(() => setCursorIdle(true), 2500)
+    const onMove = () => {
+      setCursorIdle(false)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setCursorIdle(true), 2500)
+    }
+    window.addEventListener('mousemove', onMove)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('mousemove', onMove)
+      setCursorIdle(false)
+    }
+  }, [isFullscreen])
   // The show fills the screen; one tap on it brings up the tools (ID, group, tests, alerts) for a few seconds.
   const [menu, setMenu] = useState(false)
   useEffect(() => {
@@ -137,11 +154,17 @@ function ShowStage({ show, audienceId }: { show: ShowRef; audienceId: string }) 
   // Leaving this version (live switched elsewhere) silences whatever it was playing.
   useEffect(() => () => stageAudio.sync({}), [])
 
+  // Computers: F toggles full screen (Esc leaves it, as browsers do).
   useEffect(() => {
-    const onChange = () => setIsFullscreen(!!document.fullscreenElement)
-    document.addEventListener('fullscreenchange', onChange)
-    return () => document.removeEventListener('fullscreenchange', onChange)
-  }, [])
+    if (!isDesktop || !entered) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'f' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, [contenteditable="true"]')) return
+      toggleFullscreen().catch(() => {})
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [entered, toggleFullscreen])
 
   // Wake locks are released when the tab is hidden; re-acquire on return.
   useEffect(() => {
@@ -182,14 +205,17 @@ function ShowStage({ show, audienceId }: { show: ShowRef; audienceId: string }) 
   }, [show, audienceId, channel])
 
   // Tap = the gesture browsers need: ask for notification permission (background vibration / announcements).
+  // Not on a computer: its permission prompt would knock the page out of full screen, and a projector needs no alerts.
   const askNotifications = (group: string | null) => {
-    if (audiencePushStatus() !== 'off') return
+    if (isDesktop || audiencePushStatus() !== 'off') return
     enableAudiencePush(show, audienceId, group ?? 'channel_all')
       .catch(() => {})
       .finally(() => setPushState(audiencePushStatus()))
   }
 
   const handleEnter = () => {
+    // Full screen first, while this click still counts as a user gesture.
+    enterFullscreen()
     askNotifications(channel)
     // unlock() must run synchronously inside this tap for iOS to allow audio.
     stageAudio.unlock(serverNow, audienceId, true)
@@ -202,7 +228,6 @@ function ShowStage({ show, audienceId }: { show: ShowRef; audienceId: string }) 
     }
     setEntered(true)
     setMenu(true) // show the tools (group / switch) briefly so people know where they are
-    enterFullscreen()
     requestWakeLock()
   }
 
@@ -252,14 +277,19 @@ function ShowStage({ show, audienceId }: { show: ShowRef; audienceId: string }) 
   return (
     <>
       {entered ? (
-        <div className="h-full w-full" onClick={() => setMenu((m) => !m)} data-audience-stage>
+        <div
+          className={`h-full w-full ${cursorIdle ? 'cursor-none' : ''}`}
+          onClick={() => setMenu((m) => !m)}
+          onDoubleClick={() => isDesktop && toggleFullscreen().catch(() => {})}
+          data-audience-stage
+        >
           <StageDisplay showState={showState} serverNow={serverNow} audienceId={audienceId} audienceChannel={channel} show={show} />
         </div>
       ) : (
         <div role="button" tabIndex={0} onClick={handleEnter} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleEnter()} className="flex h-full w-full cursor-pointer flex-col items-center justify-center gap-6">
           <span className="text-sm tracking-[0.4em] text-white/50">THEATRE</span>
           <span className="rounded-full border border-white/60 px-10 py-4 text-xl tracking-widest">進入演出</span>
-          <span className="text-xs text-white/40">請開啟手機聲音（關閉靜音模式）</span>
+          <span className="text-xs text-white/40">{isDesktop ? '進入後會全螢幕播放；按 F 或點兩下畫面可切換，Esc 離開' : '請開啟手機聲音（關閉靜音模式）'}</span>
           {groupBadge}
           <AudienceCode code={audienceId} large />
         </div>
@@ -374,13 +404,20 @@ function ShowStage({ show, audienceId }: { show: ShowRef; audienceId: string }) 
         </button>
       )}
 
-      {entered && menu && canFullscreen && !isFullscreen && (
+      {/* Computers always get a clear way back into full screen; phones get it with the menu. */}
+      {entered && (menu || isDesktop) && fullscreen.supported && !isFullscreen && (
         <button
+          type="button"
           onClick={enterFullscreen}
-          className="absolute top-3 right-3 rounded px-2 py-1 text-xs text-white/30 hover:text-white/70"
+          className={
+            isDesktop
+              ? 'absolute right-3 bottom-3 z-10 min-h-10 rounded-full bg-white/15 px-4 text-sm font-semibold text-white/85 backdrop-blur hover:bg-white/25'
+              : 'absolute top-3 right-3 rounded px-2 py-1 text-xs text-white/30 hover:text-white/70'
+          }
           aria-label="全螢幕"
+          data-audience-fullscreen
         >
-          ⛶
+          {isDesktop ? '⛶ 全螢幕播放（F）' : '⛶'}
         </button>
       )}
 
