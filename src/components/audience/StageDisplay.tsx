@@ -24,6 +24,7 @@ import { YouTubeCue } from './YouTubeCue'
 import { LayeredStage } from './LayeredStage'
 import { requestNextCue } from '../../services/xrEvents'
 import { hasVisualEdits } from '../../types/visual'
+import { loadTextFont, textStyleCss } from '../../types/textStyle'
 import { VjStage } from '../vj/VjStage'
 
 // Three.js is a large download: only devices that are sent an XR cue fetch it.
@@ -185,6 +186,16 @@ function VisualCue({ inst, show, preview, uploadMock, now, frozen, level, audibl
         </figure>
       )
     case 'TEXT':
+      if (cue.textStyle) {
+        loadTextFont(cue.textStyle.font)
+        return (
+          <div className="relative h-full w-full overflow-hidden">
+            <p className="leading-snug font-semibold whitespace-pre-line" style={textStyleCss(cue.textStyle)}>
+              {cue.text || cue.title}
+            </p>
+          </div>
+        )
+      }
       return (
         <div className="flex h-full items-center justify-center px-8 text-center">
           <p className={`leading-snug font-semibold whitespace-pre-line ${preview ? 'text-[clamp(12px,6cqw,40px)]' : 'text-4xl md:text-6xl'}`}>{cue.text || cue.title}</p>

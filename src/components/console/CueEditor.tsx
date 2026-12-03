@@ -47,6 +47,7 @@ import { recordProjectMedia, recordSharedMedia } from '../../services/mediaLibra
 import { InboxPickerModal } from './InboxPickerModal'
 import { StudioBinding } from './StudioBinding'
 import { CueSpatial } from './CueSpatial'
+import { TextStyleEditor } from './TextStyleEditor'
 import { DEFAULT_AMBISONICS, DEFAULT_IAMF } from '../../types/spatialAudio'
 import { DEFAULT_TRAJECTORY } from '../../types/trajectory'
 import { WaveformTrimmer } from './WaveformTrimmer'
@@ -351,6 +352,7 @@ export function CueEditor({
                 <textarea className={fieldClass} rows={3} value={draft.text} onChange={(e) => set('text', e.target.value)} />
               </label>
             )}
+            {draft.type === 'TEXT' && <TextStyleEditor value={draft.textStyle} text={draft.text || draft.title} onChange={(v) => set('textStyle', v)} />}
             {draft.type === 'INTERACTIVE_UPLOAD' && (
               <UploadFolderField
                 value={draft.uploadFolder}

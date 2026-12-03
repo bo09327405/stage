@@ -6,6 +6,7 @@ import type { ExecutorRun } from './sequence'
 import type { CueTrigger } from './trigger'
 import { normalizeMix, type VjMix } from './vj'
 import { normalizeXr, type XrScene } from './xr'
+import { normalizeTextStyle, type TextStyle } from './textStyle'
 import { DEFAULT_AMBISONICS, DEFAULT_IAMF, normalizeAmbisonics, normalizeIamf, resolveSpatialFormat, trajectoryOnFor, type AmbisonicsConfig, type IamfConfig, type SpatialFormat } from './spatialAudio'
 import { DEFAULT_TRAJECTORY, normalizeTrajectory, type TrajectoryConfig } from './trajectory'
 
@@ -109,6 +110,8 @@ export interface Cue {
   targetUrl: string
   /** Text shown to the audience (TEXT body, INTERACTIVE_UPLOAD prompt, image caption). */
   text: string
+  /** TEXT: position, size and typeface on stage; null = the classic centred look. */
+  textStyle: TextStyle | null
   /** What INTERACTIVE_UPLOAD cues ask the audience for. */
   uploadKind: UploadKind
   /** Cloudinary folder for this cue's audience uploads; empty = the project default. */
@@ -223,6 +226,7 @@ export const DEFAULT_CUE: Omit<Cue, 'id'> = {
   type: 'AUDIO',
   targetUrl: '',
   text: '',
+  textStyle: null,
   uploadKind: 'photo',
   uploadFolder: '',
   duration: 0,
@@ -299,6 +303,7 @@ export function normalizeCue(raw: Omit<Partial<Cue>, 'stopOthers'> & LegacyCueFi
     // RTDB drops empty arrays and may hand back arrays as objects.
     targetIds: Object.values(rest.targetIds ?? {}),
     visual: normalizeVisual(rest.visual),
+    textStyle: normalizeTextStyle(rest.textStyle),
     vj: normalizeMix(rest.vj),
     xr: normalizeXr(rest.xr),
     ...cueSpatialOf(rest),
